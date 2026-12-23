@@ -410,7 +410,7 @@ public:
     double paneWidth = Preferences::kDefaultDetailsPaneWidth;
     double maximumWidth = 420;
     std::function<void(double)> onResized;
-    std::function<void(double)> onFinished;
+    std::function<void(std::optional<double>)> onFinished;
     bool acceptsPointer() const override { return true; }
     ui::CursorShape cursorShape() const override { return ui::CursorShape::ResizeHorizontal; }
 
@@ -430,7 +430,7 @@ protected:
             return;
         if (event.clickCount == 2) {
             m_dragging = false;
-            onFinished(std::min(Preferences::kDefaultDetailsPaneWidth, maximumWidth));
+            onFinished(Preferences::kDefaultDetailsPaneWidth);
             return;
         }
         m_dragging = true;
@@ -449,14 +449,17 @@ protected:
         if (!m_dragging)
             return;
         m_dragging = false;
-        onFinished(widthAt(event));
+        const double width = widthAt(event);
+        onFinished(width == m_startWidth ? std::nullopt : std::optional{width});
     }
 
 private:
     double widthAt(const ui::PointerEvent& event) const
     {
-        return std::clamp(std::round(m_startWidth + m_startX - mapToWindow(event.position).x), 180.0,
-                          maximumWidth);
+        const double delta = std::round(m_startX - mapToWindow(event.position).x);
+        if (delta == 0)
+            return m_startWidth;
+        return std::clamp(std::round(m_startWidth + delta), 180.0, maximumWidth);
     }
     bool m_dragging = false;
     double m_startWidth = Preferences::kDefaultDetailsPaneWidth;
@@ -500,13 +503,16 @@ public:
         detailsDivider->setVisible(false);
         detailsWidth = Preferences::instance().detailsPaneWidth();
         detailsDivider->onResized = [this](double width) {
-            detailsWidth = width;
+            previewWidth = width;
             requestLayout();
         };
-        detailsDivider->onFinished = [this](double width) {
-            detailsWidth = width;
+        detailsDivider->onFinished = [this](std::optional<double> width) {
+            previewWidth.reset();
+            if (width) {
+                detailsWidth = *width;
+                Preferences::instance().setDetailsPaneWidth(*width);
+            }
             requestLayout();
-            Preferences::instance().setDetailsPaneWidth(width);
         };
         sidebar->setVisible(!standalone);
         divider->setVisible(!standalone);
@@ -533,6 +539,7 @@ public:
     DetailsPane* detailsPane;
     DetailsDivider* detailsDivider;
     double detailsWidth = Preferences::kDefaultDetailsPaneWidth;
+    std::optional<double> previewWidth;
     ui::WindowTabBar* tabBar;
     ui::HeaderButton* newTab;
     SearchScopeBar* scopeBar;
@@ -563,7 +570,7 @@ protected:
                                        std::min(SideBar::kMaximumWidth, width - minimumContent - minimumPane));
         const double left = standalone ? 0 : std::min(sidebarWidth, widest);
         const double maxPane = std::max(180.0, std::min(420.0, width - left - minimumContent));
-        const double paneWidth = detailsShown ? std::clamp(detailsWidth, 180.0, maxPane) : 0;
+        const double paneWidth = detailsShown ? std::clamp(previewWidth.value_or(detailsWidth), 180.0, maxPane) : 0;
         sidebar->setGeometry({0, 0, left, height});
         row->sidebarWidth = left;
         row->requestLayout();
