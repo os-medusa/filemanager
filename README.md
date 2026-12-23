@@ -4,6 +4,13 @@ Cutefish File Manager, simple to use, beautiful, and retain the classic PC inter
 
 <img src="screenshots/filemanager.png" alt="File Manager" width="945">
 
+## Details pane
+
+Click the information button in the toolbar, choose **View → Details Pane**, or
+press **Alt+P** to show or hide the right-hand pane. Select a file to see its
+name, type, size, location, modification and creation dates, and a thumbnail or
+text excerpt when supported. The setting is remembered across browser windows.
+
 ## Dependencies
 
 File Manager is built on [cutefish-toolkit](https://github.com/cutefishos/cutefish-toolkit) and

@@ -13,6 +13,7 @@
 #include "base/url.h"
 #include "ui/application.h"
 #include "ui/header_button.h"
+#include "ui/label.h"
 #include "ui/menu.h"
 #include "ui/test_input.h"
 #include "ui/text_area.h"
@@ -276,4 +277,90 @@ TEST(HeaderTest, LanguageChangeKeepsWhereTheUserWas)
     EXPECT_TRUE(view->isRenaming());
     EXPECT_EQ(findView(view, "renameEditor"), editor);
     EXPECT_EQ(field->text(), "draft.txt");
+}
+
+TEST(HeaderTest, DetailsPaneFollowsSelectionAndActiveTab)
+{
+    fmtest::TemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    ASSERT_TRUE(fmtest::writeFile(directory.filePath("a.txt"), "First file"));
+    ASSERT_TRUE(fmtest::writeFile(directory.filePath("b.txt"), "Second file"));
+    auto& preferences = fm::Preferences::instance();
+    struct RestorePreference {
+        bool value;
+        ~RestorePreference() { fm::Preferences::instance().setShowDetailsPane(value); }
+    } restore {preferences.showDetailsPane()};
+    preferences.setShowDetailsPane(false);
+    WindowHost host;
+    fm::FolderPage::Start start;
+    start.url = base::url::fromLocalFile(directory.path());
+    fm::FolderWindow folderWindow(&host, start, {600, 500});
+    folderWindow.show();
+    ui::Window& window = folderWindow.window();
+    base::EventLoop& loop = s_app->loop();
+    fm::FolderModel& first = folderWindow.currentPage()->model();
+    ASSERT_TRUE(runUntil(loop, [&] { return first.status() == fm::FolderModel::Status::Ready && first.count() == 2; }));
+    window.grab();
+
+    auto* button = dynamic_cast<ui::HeaderButton*>(findView(window.contentView(), "detailsPaneButton"));
+    auto* pane = findView(window.contentView(), "detailsPane");
+    auto* pages = findView(window.contentView(), "pages");
+    ASSERT_TRUE(button && pane && pages);
+    auto* name = dynamic_cast<ui::Label*>(findView(pane, "detailsFileName"));
+    auto* excerpt = dynamic_cast<ui::Label*>(findView(pane, "detailsExcerpt"));
+    ASSERT_TRUE(name && excerpt);
+    EXPECT_FALSE(pane->isVisible());
+    const double originalWidth = pages->geometry().width;
+    const auto center = button->mapToWindow({button->geometry().width / 2, button->geometry().height / 2});
+    ui::TestInput::click(window, center);
+    window.grab();
+    EXPECT_TRUE(button->isChecked());
+    EXPECT_TRUE(pane->isVisible());
+    EXPECT_LT(pages->geometry().width, originalWidth);
+    EXPECT_GE(pages->geometry().width, 240);
+    EXPECT_FALSE(name->isVisible());
+
+    first.setSelected(first.rowForUrl(base::url::fromLocalFile(directory.filePath("a.txt"))));
+    EXPECT_EQ(name->text(), "a.txt");
+    ASSERT_TRUE(runUntil(loop, [&] { return excerpt->isVisible() && excerpt->text() == "First file"; }));
+    first.setSelected(first.rowForUrl(base::url::fromLocalFile(directory.filePath("b.txt"))));
+    EXPECT_EQ(name->text(), "b.txt");
+    EXPECT_FALSE(excerpt->isVisible());
+    ASSERT_TRUE(runUntil(loop, [&] { return excerpt->isVisible() && excerpt->text() == "Second file"; }));
+    first.selectAll();
+    EXPECT_FALSE(name->isVisible());
+    EXPECT_FALSE(excerpt->isVisible());
+    first.setSelected(first.rowForUrl(base::url::fromLocalFile(directory.filePath("a.txt"))));
+
+    folderWindow.openTab(start.url);
+    EXPECT_FALSE(name->isVisible());
+    folderWindow.setCurrentTab(0);
+    EXPECT_EQ(name->text(), "a.txt");
+    first.clearSelection();
+    EXPECT_FALSE(name->isVisible());
+    EXPECT_FALSE(excerpt->isVisible());
+    preferences.setShowDetailsPane(false);
+    window.grab();
+    EXPECT_FALSE(button->isChecked());
+    EXPECT_FALSE(pane->isVisible());
+    EXPECT_DOUBLE_EQ(pages->geometry().width, originalWidth);
+}
+
+TEST(HeaderTest, DetailsPanePreferencePersists)
+{
+    fmtest::TemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const auto config = directory.filePath("filemanager.conf");
+    {
+        fm::Preferences preferences(config);
+        EXPECT_FALSE(preferences.showDetailsPane());
+        preferences.setShowDetailsPane(true);
+    }
+    {
+        fm::Preferences preferences(config);
+        EXPECT_TRUE(preferences.showDetailsPane());
+        preferences.setShowDetailsPane(false);
+    }
+    fm::Preferences preferences(config);
+    EXPECT_FALSE(preferences.showDetailsPane());
 }

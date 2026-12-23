@@ -1357,3 +1357,9 @@ msgstr ""
 #: data/cutefish-filemanager.desktop
 msgid "Browse and manage your files"
 msgstr ""
+
+msgid "Details Pane"
+msgstr ""
+
+msgid "Select a file to preview"
+msgstr ""

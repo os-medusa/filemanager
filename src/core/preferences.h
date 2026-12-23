@@ -67,6 +67,9 @@ public:
     double sidebarWidth() const { return m_sidebarWidth; }
     void setSidebarWidth(double width);
 
+    bool showDetailsPane() const { return m_showDetailsPane; }
+    void setShowDetailsPane(bool show);
+
     // In every folder, the desktop's included.
     bool showHiddenFiles() const { return m_showHiddenFiles; }
     void setShowHiddenFiles(bool show);
@@ -105,6 +108,7 @@ private:
     double m_gridIconSize = 64;
     double m_sidebarWidth = 190;
     bool m_showHiddenFiles = false;
+    bool m_showDetailsPane = false;
 };
 
 } // namespace fm
