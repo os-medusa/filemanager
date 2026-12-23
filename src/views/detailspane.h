@@ -32,6 +32,7 @@ private:
     bool m_thumbnail = false;
     base::Subscription m_loading;
     base::Job m_textJob;
+    base::Job m_imageInfoJob;
 };
 
 } // namespace fm

@@ -14,6 +14,8 @@
 #include "ui/application.h"
 #include "ui/header_button.h"
 #include "ui/label.h"
+#include "ui/image.h"
+#include "ui/theme.h"
 #include "ui/menu.h"
 #include "ui/test_input.h"
 #include "ui/text_area.h"
@@ -319,9 +321,13 @@ TEST(HeaderTest, DetailsPaneFollowsSelectionAndActiveTab)
     EXPECT_LT(pages->geometry().width, originalWidth);
     EXPECT_GE(pages->geometry().width, 240);
     EXPECT_FALSE(name->isVisible());
+    auto* empty = findView(pane, "detailsEmptyIcon");
+    ASSERT_TRUE(empty);
+    EXPECT_TRUE(empty->isVisible());
 
     first.setSelected(first.rowForUrl(base::url::fromLocalFile(directory.filePath("a.txt"))));
     EXPECT_EQ(name->text(), "a.txt");
+    EXPECT_FALSE(empty->isVisible());
     ASSERT_TRUE(runUntil(loop, [&] { return excerpt->isVisible() && excerpt->text() == "First file"; }));
     first.setSelected(first.rowForUrl(base::url::fromLocalFile(directory.filePath("b.txt"))));
     EXPECT_EQ(name->text(), "b.txt");
@@ -346,6 +352,133 @@ TEST(HeaderTest, DetailsPaneFollowsSelectionAndActiveTab)
     EXPECT_DOUBLE_EQ(pages->geometry().width, originalWidth);
 }
 
+TEST(HeaderTest, DetailsPaneHeaderAndResize)
+{
+    fmtest::TemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    auto& preferences = fm::Preferences::instance();
+    struct RestorePreference {
+        bool visible;
+        double width;
+        ~RestorePreference()
+        {
+            fm::Preferences::instance().setDetailsPaneWidth(width);
+            fm::Preferences::instance().setShowDetailsPane(visible);
+        }
+    } restore {preferences.showDetailsPane(), preferences.detailsPaneWidth()};
+    preferences.setShowDetailsPane(true);
+    preferences.setDetailsPaneWidth(260);
+    WindowHost host;
+    fm::FolderPage::Start start;
+    start.url = base::url::fromLocalFile(directory.path());
+    fm::FolderWindow folderWindow(&host, start, {1050, 640});
+    folderWindow.show();
+    auto& window = folderWindow.window();
+    auto* pane = findView(window.contentView(), "detailsPane");
+    auto* header = findView(window.contentView(), "detailsHeaderBackdrop");
+    auto* divider = findView(window.contentView(), "detailsDivider");
+    auto* pages = findView(window.contentView(), "pages");
+    ASSERT_TRUE(pane && header && divider && pages);
+    window.setScale(1);
+    const auto frame = window.grab();
+    EXPECT_TRUE(header->isVisible());
+    EXPECT_EQ(header->geometry().x, pane->geometry().x);
+    EXPECT_EQ(header->geometry().width, pane->geometry().width);
+    EXPECT_EQ(header->geometry().height, pane->geometry().y);
+    // At the left of the right-hand header (away from the toolbar buttons):
+    // an opaque page background, not the exposed translucent window surface.
+    const auto sample = header->mapToWindow({10, 8});
+    EXPECT_EQ(frame.pixel(int(sample.x), int(sample.y)), ui::Theme::current().secondBackground);
+    EXPECT_DOUBLE_EQ(pane->geometry().width, 260);
+    const auto edge = divider->mapToWindow({divider->geometry().width / 2, 100});
+    dragBy(window, edge, {-60, 0});
+    window.grab();
+    EXPECT_DOUBLE_EQ(pane->geometry().width, 320);
+    EXPECT_DOUBLE_EQ(preferences.detailsPaneWidth(), 320);
+    window.resize({600, 500});
+    window.grab();
+    EXPECT_GE(pages->geometry().width, 240);
+    EXPECT_GE(pane->geometry().width, 180);
+    EXPECT_DOUBLE_EQ(preferences.detailsPaneWidth(), 320);
+    window.resize({1050, 640});
+    window.grab();
+    EXPECT_DOUBLE_EQ(pane->geometry().width, 320);
+    preferences.setShowDetailsPane(false);
+    window.grab();
+    EXPECT_FALSE(header->isVisible());
+    EXPECT_FALSE(divider->isVisible());
+}
+
+TEST(HeaderTest, DetailsPaneImageMetadataAndResponsiveLayout)
+{
+    fmtest::TemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    // A real image; the preview reports original dimensions, not thumbnail size.
+    const auto pngPath = directory.filePath("picture.png");
+    ui::Image picture(640, 360);
+    for (int y = 0; y < picture.height(); ++y)
+        for (int x = 0; x < picture.width(); ++x)
+            picture.setPixel(x, y, ui::Color::rgb(0x3677A2));
+    ASSERT_TRUE(picture.savePng(pngPath));
+    const std::string longName = std::string(90, 'a') + ".txt";
+    ASSERT_TRUE(fmtest::writeFile(directory.filePath(longName), "A line of text"));
+    auto& preferences = fm::Preferences::instance();
+    struct Restore {
+        bool visible;
+        double width;
+        ~Restore()
+        {
+            fm::Preferences::instance().setDetailsPaneWidth(width);
+            fm::Preferences::instance().setShowDetailsPane(visible);
+        }
+    } restore {preferences.showDetailsPane(), preferences.detailsPaneWidth()};
+    preferences.setShowDetailsPane(true);
+    preferences.setDetailsPaneWidth(310);
+    WindowHost host;
+    fm::FolderPage::Start start;
+    start.url = base::url::fromLocalFile(directory.path());
+    fm::FolderWindow folderWindow(&host, start, {1100, 640});
+    folderWindow.show();
+    auto& window = folderWindow.window();
+    auto& model = folderWindow.currentPage()->model();
+    auto& loop = s_app->loop();
+    ASSERT_TRUE(runUntil(loop, [&] { return model.status() == fm::FolderModel::Status::Ready && model.count() == 2; }));
+    auto* pane = findView(window.contentView(), "detailsPane");
+    ASSERT_TRUE(pane);
+    auto* resolution = dynamic_cast<ui::Label*>(findView(pane, "detailsResolution"));
+    auto* caption = findView(pane, "detailsFileSizeCaption");
+    auto* value = findView(pane, "detailsFileSize");
+    auto* section = findView(pane, "detailsSection");
+    auto* name = dynamic_cast<ui::Label*>(findView(pane, "detailsFileName"));
+    auto* preview = findView(pane, "detailsPreviewImage");
+    ASSERT_TRUE(resolution && caption && value && section && name && preview);
+
+    model.setSelected(model.rowForUrl(base::url::fromLocalFile(pngPath)));
+    ASSERT_TRUE(runUntil(loop, [&] { return resolution->isVisible() && resolution->text() == "640 × 360"; }));
+    ASSERT_TRUE(runUntil(loop, [&] { return preview->isVisible(); }));
+    auto* badge = dynamic_cast<ui::Label*>(findView(pane, "detailsPreviewBadge"));
+    ASSERT_TRUE(badge && badge->isVisible());
+    EXPECT_EQ(badge->text(), "PNG");
+    window.grab();
+    EXPECT_TRUE(section->isVisible());
+    EXPECT_EQ(name->text(), "picture.png");
+    EXPECT_EQ(caption->geometry().y, value->geometry().y);
+    EXPECT_LT(caption->geometry().x + caption->geometry().width, value->geometry().x);
+
+    window.resize({600, 500});
+    window.grab();
+    EXPECT_EQ(caption->geometry().x, value->geometry().x);
+    EXPECT_LT(caption->geometry().y, value->geometry().y);
+    model.setSelected(model.rowForUrl(base::url::fromLocalFile(directory.filePath(longName))));
+    ASSERT_TRUE(runUntil(loop, [&] { return !resolution->isVisible() && !preview->isVisible(); }));
+    window.grab();
+    EXPECT_EQ(name->text(), longName);
+    EXPECT_LE(name->geometry().width, pane->geometry().width);
+    model.clearSelection();
+    EXPECT_FALSE(section->isVisible());
+    EXPECT_FALSE(name->isVisible());
+}
+
 TEST(HeaderTest, DetailsPanePreferencePersists)
 {
     fmtest::TemporaryDir directory;
@@ -354,11 +487,14 @@ TEST(HeaderTest, DetailsPanePreferencePersists)
     {
         fm::Preferences preferences(config);
         EXPECT_FALSE(preferences.showDetailsPane());
+        EXPECT_DOUBLE_EQ(preferences.detailsPaneWidth(), 310);
         preferences.setShowDetailsPane(true);
+        preferences.setDetailsPaneWidth(330);
     }
     {
         fm::Preferences preferences(config);
         EXPECT_TRUE(preferences.showDetailsPane());
+        EXPECT_DOUBLE_EQ(preferences.detailsPaneWidth(), 330);
         preferences.setShowDetailsPane(false);
     }
     fm::Preferences preferences(config);

@@ -6,10 +6,21 @@ Cutefish File Manager, simple to use, beautiful, and retain the classic PC inter
 
 ## Details pane
 
-Click the information button in the toolbar, choose **View → Details Pane**, or
+Click the right-pane button in the toolbar, choose **View → Details Pane**, or
 press **Alt+P** to show or hide the right-hand pane. Select a file to see its
-name, type, size, location, modification and creation dates, and a thumbnail or
-text excerpt when supported. The setting is remembered across browser windows.
+a large thumbnail or text excerpt, the name and type, and compact details below
+(size, image resolution when available, dates and location). The fields switch to
+a stacked layout when the pane is narrow or the system font is large. Drag the left edge of the pane to resize it, or
+double-click the edge to reset its width. Visibility and width are remembered
+across browser windows. For a real headless rendering of the pane after building
+with `-DBUILD_TESTING=ON`:
+
+```shell
+build/tests/filemanager-capture details.png /absolute/path/to/folder 1100 650 1.5 list details select=picture.png
+```
+
+Remove `select=picture.png` for the empty state, and add `dark` to capture the
+dark theme. This uses the real application layout and does not save preferences.
 
 ## Dependencies
 
