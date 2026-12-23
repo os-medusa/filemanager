@@ -320,15 +320,18 @@ TEST(HeaderTest, DetailsPaneFollowsSelectionAndActiveTab)
     EXPECT_TRUE(pane->isVisible());
     EXPECT_LT(pages->geometry().width, originalWidth);
     EXPECT_GE(pages->geometry().width, 240);
-    EXPECT_FALSE(name->isVisible());
+    EXPECT_TRUE(name->isVisible());
+    EXPECT_EQ(name->text(), first.folderName());
     auto* empty = findView(pane, "detailsEmptyIcon");
     ASSERT_TRUE(empty);
-    EXPECT_TRUE(empty->isVisible());
+    EXPECT_FALSE(empty->isVisible());
 
     first.setSelected(first.rowForUrl(base::url::fromLocalFile(directory.filePath("a.txt"))));
     EXPECT_EQ(name->text(), "a.txt");
     EXPECT_FALSE(empty->isVisible());
     ASSERT_TRUE(runUntil(loop, [&] { return excerpt->isVisible() && excerpt->text() == "First file"; }));
+    // A normal click clears the previous selection; setSelected itself is additive.
+    first.clearSelection();
     first.setSelected(first.rowForUrl(base::url::fromLocalFile(directory.filePath("b.txt"))));
     EXPECT_EQ(name->text(), "b.txt");
     EXPECT_FALSE(excerpt->isVisible());
@@ -336,14 +339,17 @@ TEST(HeaderTest, DetailsPaneFollowsSelectionAndActiveTab)
     first.selectAll();
     EXPECT_FALSE(name->isVisible());
     EXPECT_FALSE(excerpt->isVisible());
+    first.clearSelection();
     first.setSelected(first.rowForUrl(base::url::fromLocalFile(directory.filePath("a.txt"))));
 
     folderWindow.openTab(start.url);
-    EXPECT_FALSE(name->isVisible());
+    EXPECT_TRUE(name->isVisible());
+    EXPECT_EQ(name->text(), folderWindow.currentPage()->folderName());
     folderWindow.setCurrentTab(0);
     EXPECT_EQ(name->text(), "a.txt");
     first.clearSelection();
-    EXPECT_FALSE(name->isVisible());
+    EXPECT_TRUE(name->isVisible());
+    EXPECT_EQ(name->text(), first.folderName());
     EXPECT_FALSE(excerpt->isVisible());
     preferences.setShowDetailsPane(false);
     window.grab();
@@ -469,14 +475,103 @@ TEST(HeaderTest, DetailsPaneImageMetadataAndResponsiveLayout)
     window.grab();
     EXPECT_EQ(caption->geometry().x, value->geometry().x);
     EXPECT_LT(caption->geometry().y, value->geometry().y);
+    model.clearSelection();
     model.setSelected(model.rowForUrl(base::url::fromLocalFile(directory.filePath(longName))));
     ASSERT_TRUE(runUntil(loop, [&] { return !resolution->isVisible() && !preview->isVisible(); }));
     window.grab();
     EXPECT_EQ(name->text(), longName);
     EXPECT_LE(name->geometry().width, pane->geometry().width);
     model.clearSelection();
-    EXPECT_FALSE(section->isVisible());
-    EXPECT_FALSE(name->isVisible());
+    EXPECT_TRUE(section->isVisible());
+    EXPECT_TRUE(name->isVisible());
+    EXPECT_EQ(name->text(), model.folderName());
+    EXPECT_FALSE(resolution->isVisible());
+    EXPECT_FALSE(preview->isVisible());
+}
+
+TEST(HeaderTest, DetailsPaneShowsCurrentFolderAndUpdatesListing)
+{
+    fmtest::TemporaryDir directory;
+    ASSERT_TRUE(directory.isValid());
+    const auto a = directory.filePath("Alpha");
+    const auto b = directory.filePath("Beta");
+    std::filesystem::create_directories(a);
+    std::filesystem::create_directories(b);
+    ASSERT_TRUE(fmtest::writeFile(a + "/note.txt", "Note"));
+    ASSERT_TRUE(fmtest::writeFile(a + "/other.txt", "Other"));
+    auto& preferences = fm::Preferences::instance();
+    struct Restore {
+        bool show;
+        ~Restore() { fm::Preferences::instance().setShowDetailsPane(show); }
+    } restore {preferences.showDetailsPane()};
+    preferences.setShowDetailsPane(true);
+    WindowHost host;
+    fm::FolderWindow folderWindow(&host, {a, {}, {}, {}}, {1050, 640});
+    folderWindow.show();
+    auto& window = folderWindow.window();
+    auto& loop = s_app->loop();
+    auto* pane = findView(window.contentView(), "detailsPane");
+    ASSERT_TRUE(pane);
+    auto* name = dynamic_cast<ui::Label*>(findView(pane, "detailsFileName"));
+    auto* type = dynamic_cast<ui::Label*>(findView(pane, "detailsFileType"));
+    auto* count = dynamic_cast<ui::Label*>(findView(pane, "detailsFileSize"));
+    auto* caption = dynamic_cast<ui::Label*>(findView(pane, "detailsFileSizeCaption"));
+    auto* location = dynamic_cast<ui::Label*>(findView(pane, "detailsLocation"));
+    auto* modified = dynamic_cast<ui::Label*>(findView(pane, "detailsModified"));
+    auto* icon = findView(pane, "detailsFileIcon");
+    auto* empty = findView(pane, "detailsEmptyIcon");
+    auto* excerpt = findView(pane, "detailsExcerpt");
+    ASSERT_TRUE(name && type && count && caption && location && modified && icon && empty && excerpt);
+    auto& model = folderWindow.currentPage()->model();
+    ASSERT_TRUE(runUntil(loop, [&] { return model.status() == fm::FolderModel::Status::Ready && count->text() == "2"; }));
+    EXPECT_EQ(name->text(), "Alpha");
+    EXPECT_EQ(type->text(), "Folder");
+    EXPECT_EQ(location->text(), a);
+    EXPECT_FALSE(modified->text().empty());
+    EXPECT_TRUE(icon->isVisible());
+    EXPECT_FALSE(empty->isVisible());
+
+    // A folder that becomes empty still has useful information.
+    folderWindow.currentPage()->openUrl(b);
+    ASSERT_TRUE(runUntil(loop, [&] { return model.status() == fm::FolderModel::Status::Ready && count->text() == "0"; }));
+    EXPECT_EQ(name->text(), "Beta");
+    EXPECT_EQ(location->text(), b);
+    EXPECT_TRUE(icon->isVisible());
+    ASSERT_TRUE(fmtest::writeFile(b + "/new.txt", "New"));
+    model.refresh();
+    ASSERT_TRUE(runUntil(loop, [&] { return model.status() == fm::FolderModel::Status::Ready && count->text() == "1"; }));
+
+    // The same panel returns to the folder after selecting a file.
+    const int row = model.rowForUrl(base::url::fromLocalFile(b + "/new.txt"));
+    ASSERT_GE(row, 0);
+    model.setSelected(row);
+    EXPECT_EQ(name->text(), "new.txt");
+    ASSERT_TRUE(runUntil(loop, [&] { return excerpt->isVisible(); }));
+    model.clearSelection();
+    EXPECT_EQ(name->text(), "Beta");
+    EXPECT_EQ(count->text(), "1");
+    EXPECT_FALSE(excerpt->isVisible());
+    EXPECT_EQ(location->text(), b);
+
+    // A new tab shows its own current folder, not the other tab's metadata.
+    folderWindow.openTab(a);
+    auto& second = folderWindow.currentPage()->model();
+    ASSERT_TRUE(runUntil(loop, [&] { return second.status() == fm::FolderModel::Status::Ready && count->text() == "2"; }));
+    EXPECT_EQ(name->text(), "Alpha");
+    EXPECT_EQ(location->text(), a);
+    folderWindow.setCurrentTab(0);
+    EXPECT_EQ(name->text(), "Beta");
+    EXPECT_EQ(count->text(), "1");
+    EXPECT_EQ(location->text(), b);
+
+    // Search counts are explicitly results, never the folder's total.
+    model.setSearchHome(false);
+    model.setSearchText("new");
+    ASSERT_TRUE(runUntil(loop, [&] { return !model.searchBusy() && model.status() == fm::FolderModel::Status::Ready
+                                            && caption->text() == "Results" && count->text() == "1"; }));
+    model.setSearchText({});
+    ASSERT_TRUE(runUntil(loop, [&] { return model.status() == fm::FolderModel::Status::Ready
+                                            && caption->text() == "Items" && count->text() == "1"; }));
 }
 
 TEST(HeaderTest, DetailsPanePreferencePersists)

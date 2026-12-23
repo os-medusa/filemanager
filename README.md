@@ -10,7 +10,9 @@ Click the right-pane button in the toolbar, choose **View → Details Pane**, or
 press **Alt+P** to show or hide the right-hand pane. Select a file to see its
 a large thumbnail or text excerpt, the name and type, and compact details below
 (size, image resolution when available, dates and location). The fields switch to
-a stacked layout when the pane is narrow or the system font is large. Drag the left edge of the pane to resize it, or
+a stacked layout when the pane is narrow or the system font is large. With
+nothing selected, the pane shows the current folder, its visible item count
+(or search result count), dates and full location. Drag the left edge of the pane to resize it, or
 double-click the edge to reset its width. Visibility and width are remembered
 across browser windows. For a real headless rendering of the pane after building
 with `-DBUILD_TESTING=ON`:
@@ -19,7 +21,7 @@ with `-DBUILD_TESTING=ON`:
 build/tests/filemanager-capture details.png /absolute/path/to/folder 1100 650 1.5 list details select=picture.png
 ```
 
-Remove `select=picture.png` for the empty state, and add `dark` to capture the
+Remove `select=picture.png` for the current folder, and add `dark` to capture the
 dark theme. This uses the real application layout and does not save preferences.
 
 ## Dependencies

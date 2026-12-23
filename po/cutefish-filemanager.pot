@@ -1381,3 +1381,6 @@ msgstr ""
 
 msgid "Items"
 msgstr ""
+
+msgid "Results"
+msgstr ""

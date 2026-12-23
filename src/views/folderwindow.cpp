@@ -971,6 +971,8 @@ void FolderWindow::openTabSelecting(const FolderPage::Start& start, int index)
             updateDetailsPane();
     };
     tab.subscriptions.push_back(raw->model().selectionChanged.connect(selectionUpdated));
+    tab.subscriptions.push_back(raw->model().statusChanged.connect(selectionUpdated));
+    tab.subscriptions.push_back(raw->model().listingCompleted.connect(selectionUpdated));
     tab.subscriptions.push_back(raw->model().rowsChanged.connect([selectionUpdated](const ContentsChange&) {
         selectionUpdated();
     }));

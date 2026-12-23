@@ -1394,3 +1394,6 @@ msgstr "Расположение"
 
 msgid "Items"
 msgstr "Объекты"
+
+msgid "Results"
+msgstr "Результаты"

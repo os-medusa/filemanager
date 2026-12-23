@@ -97,6 +97,7 @@ public:
         prompt->setWrap(true);
         prompt->setTextAlignment(ui::Label::TextAlignment::Center);
         icon = addChild<ui::ThemeIcon>(std::string(), 96);
+        icon->setName("detailsFileIcon");
         icon->setImageProviderLookup(true);
         image = addChild<ui::ImageView>();
         image->setFillMode(ui::ImageView::FillMode::PreserveAspectFit);
@@ -132,6 +133,9 @@ public:
         fields[0].caption->setName("detailsFileSizeCaption");
         fields[0].value->setName("detailsFileSize");
         fields[kResolutionField].value->setName("detailsResolution");
+        fields[2].value->setName("detailsModified");
+        fields[3].value->setName("detailsCreated");
+        fields[4].value->setName("detailsLocation");
         syncTypography();
     }
 
@@ -310,7 +314,34 @@ void DetailsPane::updateSelection(FolderModel* model)
     const int count = model ? model->selectionCount() : 0;
     const auto rows = count == 1 ? model->selectedRows() : std::vector<int>();
     const int row = rows.size() == 1 ? rows.front() : -1;
-    const FileItemPtr item = row >= 0 ? model->item(row) : nullptr;
+    const bool currentFolder = model && count == 0 && !model->url().empty();
+    FileItemPtr item = row >= 0 ? model->item(row) : nullptr;
+    if (currentFolder) {
+        // Reuse the lister's root snapshot rather than stat'ing or walking a
+        // directory on the UI thread. A new URL may not have a root snapshot
+        // yet; still show its name, icon and location, without stale dates.
+        const auto& root = model->rootItem();
+        const std::string url = FolderModel::resolve(model->url());
+        const bool sameRoot = root.url == url
+                || (model->url().starts_with('/') && !root.path.empty()
+                    && cleanPath(root.path) == cleanPath(model->url()));
+        FileItem folder = sameRoot ? root : FileItem {};
+        folder.url = url;
+        folder.path = model->url();
+        folder.isDir = true;
+        folder.isFile = false;
+        if (folder.path.starts_with('/')) {
+            const auto standardIcon = standardFolderIconName(folder.path);
+            if (!standardIcon.empty())
+                folder.iconName = standardIcon;
+        }
+        if (model->isTrash())
+            folder.iconName = "user-trash";
+        if (folder.iconName.empty())
+            folder.iconName = "folder";
+        item = std::make_shared<const FileItem>(std::move(folder));
+    }
+
     m_column->section->setText(tr("Details"));
     m_column->section->setVisible(bool(item));
     m_column->prompt->setText(count > 1 ? trn("{n} item selected", "{n} items selected", count)
@@ -318,17 +349,32 @@ void DetailsPane::updateSelection(FolderModel* model)
     m_column->emptyIcon->setVisible(!item);
     m_column->prompt->setVisible(!item);
     m_column->name->setVisible(bool(item));
-    m_column->name->setText(item ? model->displayName(row) : std::string());
+    m_column->name->setText(currentFolder ? model->folderName()
+                            : item ? model->displayName(row) : std::string());
     m_column->type->setVisible(bool(item));
-    m_column->type->setText(item ? model->fileTypeText(row) : std::string());
-    m_column->setField(0, item && item->isDir ? tr("Items") : tr("Size"),
-                       item ? model->fileSizeText(row) : std::string());
+    m_column->type->setText(currentFolder ? tr("Folder")
+                            : item ? model->fileTypeText(row) : std::string());
+
+    std::string itemCount;
+    if (currentFolder) {
+        // Count what the active listing actually contains; a search is not
+        // the folder's item count. Never show a misleading zero while loading.
+        if (model->status() == FolderModel::Status::Ready)
+            itemCount = std::to_string(model->count());
+        else if (model->status() == FolderModel::Status::Listing)
+            itemCount = tr("Calculating…");
+        m_column->setField(0, model->searchText().empty() ? tr("Items") : tr("Results"), itemCount);
+    } else {
+        m_column->setField(0, item && item->isDir ? tr("Items") : tr("Size"),
+                           item ? model->fileSizeText(row) : std::string());
+    }
     m_column->setField(kResolutionField, tr("Resolution"), m_column->fields[kResolutionField].value->text());
     m_column->setField(2, tr("Modified"), item ? dates::columnTime(item->modified) : std::string());
     m_column->setField(3, tr("Created"), item ? dates::columnTime(item->created) : std::string());
-    m_column->setField(4, tr("Location"), item ? parentPath(item->path) : std::string());
+    m_column->setField(4, tr("Location"), currentFolder ? model->url()
+                       : item ? parentPath(item->path) : std::string());
 
-    const bool thumbnail = item && model->showsThumbnail(row);
+    const bool thumbnail = item && row >= 0 && model->showsThumbnail(row);
     updatePreview(item, thumbnail);
     m_column->requestLayout();
     requestLayout();
